@@ -151,8 +151,8 @@ export async function fetchComparison(
     })) : null,
     error: success ? (stocks ? null : "Invalid comparison response") : extractErrorMessage(body, response.status),
     stop: [401, 403, 429].includes(response.status),
-    retryAt: response.status === 429 && Number.isFinite(retrySeconds) && retrySeconds > 0
-      ? now.getTime() + retrySeconds * 1000 : undefined,
+    retryAfterMs: response.status === 429 && Number.isFinite(retrySeconds) && retrySeconds > 0
+      ? retrySeconds * 1000 : undefined,
     quota,
     reset,
   };

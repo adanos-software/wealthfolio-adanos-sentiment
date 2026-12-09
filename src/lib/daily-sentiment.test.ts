@@ -20,14 +20,14 @@ const comparison = { stocks: [{ ticker: "STK9", buzz_score: 9 }, { ticker: "STK0
 function fixture(values = new Map<string, string>()) {
   const request = vi.fn(async (_request: NetworkRequest) => reply(comparison));
   // Each open gets a new storage adapter over the same durable data.
-  function open(time = start, platforms = sources, lookbackDays = 7, apiKey = "example") {
+  function open(time: string | (() => Date) = start, platforms = sources, lookbackDays = 7, apiKey = "example") {
     return fetchPortfolioSentiment({
       storage: {
         get: async (key: string) => values.get(key) ?? null,
         set: async (key: string, value: string) => { values.set(key, value); },
       },
       network: { request }, apiKey, holdings,
-      lookbackDays, enabledPlatforms: platforms, now: new Date(time),
+      lookbackDays, enabledPlatforms: platforms, now: typeof time === "function" ? time : () => new Date(time),
     });
   }
   return { request, open, values };
@@ -159,14 +159,18 @@ describe("daily sentiment", () => {
 
   it("honors a short Retry-After that extends beyond the next UTC midnight", async () => {
     const { request, open } = fixture();
-    request.mockResolvedValueOnce(reply({ detail: "Too many requests" }, 429, { "Retry-After": "5" }));
-    await open(start);
+    let time = "2026-08-25T23:59:55Z";
+    request.mockResolvedValueOnce(reply(comparison)).mockImplementationOnce(async () => {
+      time = "2026-08-25T23:59:59Z";
+      return reply({ detail: "Too many requests" }, 429, { "Retry-After": "5" });
+    });
+    await open(() => new Date(time));
     const held = await open(midnight);
     expect(held.quotaPaused).toBe(false);
     expect(held.nextRefreshAt).toBe(Date.parse("2026-08-26T00:00:04Z"));
-    expect(request).toHaveBeenCalledTimes(1);
+    expect(request).toHaveBeenCalledTimes(2);
     await open("2026-08-26T00:00:04Z");
-    expect(request).toHaveBeenCalledTimes(5);
+    expect(request).toHaveBeenCalledTimes(6);
   });
 
   it.each([

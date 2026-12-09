@@ -114,7 +114,7 @@ describe("Adanos network client", () => {
       ],
       lookbackDays: 7,
       enabledPlatforms: ["reddit", "polymarket"],
-      now: new Date("2026-08-25T12:00:00Z"),
+      now: () => new Date("2026-08-25T12:00:00Z"),
     });
 
     const urls = network.request.mock.calls.map(([request]) => request.url);

@@ -32,17 +32,18 @@ interface FetchArgs {
   holdings: TrackedHolding[];
   enabledPlatforms: AdanosPlatformId[];
   lookbackDays: number;
-  now?: Date;
+  now?: () => Date;
 }
 
 async function updateCache(
   { storage, network, apiKey, holdings, lookbackDays }: FetchArgs,
   platforms: AdanosPlatformId[],
-  now: Date,
+  clock: () => Date,
 ): Promise<DailyCache> {
   const key = "adanos_daily_sentiment_v1_" + apiKeyId(apiKey);
   const raw = await storage.get(key);
   const cache: DailyCache = raw == null ? { sources: {}, errors: {}, pending: [] } : JSON.parse(raw);
+  const now = clock();
   const today = now.toISOString().slice(0, 10);
   const waitingUntil = Math.max(cache.pausedUntil ?? 0, cache.retryAt ?? 0);
   if (!holdings.length || !platforms.length || waitingUntil > now.getTime()) return cache;
@@ -85,7 +86,9 @@ async function updateCache(
       if (result.stop && !result.stocks) cache.pending.push(platform);
     } else if (result.stop) {
       cache.pending = [];
-      if (result.retryAt) cache.retryAt = Math.max(result.retryAt, nextUtcDay(now));
+      if (result.retryAfterMs) {
+        cache.retryAt = Math.max(clock().getTime() + result.retryAfterMs, nextUtcDay(now));
+      }
     }
     await save();
     if (cache.pausedUntil || result.stop) break;
@@ -100,14 +103,15 @@ function nextUtcDay(now: Date) {
 const updates = new Map<string, Promise<DailyCache>>();
 
 export async function fetchPortfolioSentiment(args: FetchArgs): Promise<PortfolioSentimentResult> {
-  const now = args.now ?? new Date();
+  const clock = args.now ?? (() => new Date());
   const platforms = PLATFORM_ORDER.filter(platform => args.enabledPlatforms.includes(platform));
   let update = updates.get(args.apiKey);
   if (!update) {
-    update = updateCache(args, platforms, now).finally(() => updates.delete(args.apiKey));
+    update = updateCache(args, platforms, clock).finally(() => updates.delete(args.apiKey));
     updates.set(args.apiKey, update);
   }
   const cache = await update;
+  const now = clock();
   const errors: string[] = [];
   const platformRows = new Map<AdanosPlatformId, Map<string, StockDetailRow>>();
   const dates: string[] = [];
