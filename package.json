@@ -65,5 +65,8 @@
     "manifest.json",
     "README.md",
     "LICENSE"
-  ]
+  ],
+  "dependencies": {
+    "@noble/hashes": "^2.5.0"
+  }
 }

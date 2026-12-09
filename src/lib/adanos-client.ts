@@ -4,123 +4,47 @@ import type {
   AdanosAccountType,
   AdanosPlatformId,
   PlatformSnapshot,
-  PortfolioSentimentResult,
   PortfolioSentimentRow,
   StockDetailRow,
   TrackedHolding,
 } from "../types";
 import {
   ADANOS_PRICING_URL,
-  PLATFORM_ORDER,
   buildCompositeSignal,
   isMonthlyLimitExceededMessage,
 } from "./utils";
 
 const ADANOS_BASE_URL = "https://api.adanos.org";
 
-const PLATFORM_CONFIG: Record<
+export const PLATFORM_CONFIG: Record<
   AdanosPlatformId,
   {
     label: string;
-    stockPath: string;
     activityMetricLabel: string;
     activityMetricKey: keyof StockDetailRow;
   }
 > = {
   reddit: {
     label: "Reddit",
-    stockPath: "/reddit/stocks/v1/stock",
     activityMetricLabel: "Mentions",
     activityMetricKey: "mentions",
   },
   x: {
     label: "X.com",
-    stockPath: "/x/stocks/v1/stock",
     activityMetricLabel: "Mentions",
     activityMetricKey: "mentions",
   },
   news: {
     label: "News",
-    stockPath: "/news/stocks/v1/stock",
     activityMetricLabel: "Mentions",
     activityMetricKey: "mentions",
   },
   polymarket: {
     label: "Polymarket",
-    stockPath: "/polymarket/stocks/v1/stock",
     activityMetricLabel: "Trades",
     activityMetricKey: "trade_count",
   },
 };
-
-interface FetchPortfolioSentimentArgs {
-  network: NetworkAPI;
-  apiKey: string;
-  holdings: TrackedHolding[];
-  lookbackDays: number;
-  enabledPlatforms: AdanosPlatformId[];
-  now?: Date;
-}
-
-interface CompareResult {
-  response: StockDetailRow;
-  accountStatus: AdanosAccountStatus | null;
-}
-
-class AdanosRequestError extends Error {
-  accountStatus: AdanosAccountStatus | null;
-
-  constructor(message: string, accountStatus: AdanosAccountStatus | null = null) {
-    super(message);
-    this.name = "AdanosRequestError";
-    this.accountStatus = accountStatus;
-  }
-}
-
-export async function fetchAccountStatus(
-  network: NetworkAPI,
-  apiKey: string,
-  now = new Date(),
-): Promise<AdanosAccountStatus> {
-  const url = new URL(`${ADANOS_BASE_URL}/reddit/stocks/v1/compare`);
-  const dateRange = buildUtcDateRange(1, now);
-  url.searchParams.set("tickers", "TSLA");
-  url.searchParams.set("from", dateRange.from);
-  url.searchParams.set("to", dateRange.to);
-
-  const response = await network.request({
-    url: url.toString(),
-    method: "GET",
-    headers: {
-      Accept: "application/json",
-      "X-API-Key": apiKey,
-    },
-  });
-
-  const accountStatusFromHeaders = parseAccountStatusFromHeaders(response);
-
-  if (!isSuccessful(response.status)) {
-    const errorPayload = readJsonSafely(response);
-    const accountStatusFromError = parseAccountStatusFromError(errorPayload);
-    const mergedAccountStatus = mergeAccountStatuses(
-      [accountStatusFromHeaders, accountStatusFromError].filter(
-        (status): status is AdanosAccountStatus => status !== null,
-      ),
-    );
-
-    if (mergedAccountStatus) {
-      return mergedAccountStatus;
-    }
-
-    throw new AdanosRequestError(`Account status: ${extractErrorMessage(errorPayload, response.status)}`);
-  }
-
-  if (!accountStatusFromHeaders) {
-    throw new Error("Account status headers missing from Adanos response.");
-  }
-
-  return accountStatusFromHeaders;
-}
 
 function resolveActivityMetricValue(
   stock: StockDetailRow | undefined,
@@ -135,54 +59,12 @@ function resolveActivityMetricValue(
   return asNumber(stock[metricKey]);
 }
 
-export async function fetchPortfolioSentiment({
-  network,
-  apiKey,
-  holdings,
-  lookbackDays,
-  enabledPlatforms,
-  now = new Date(),
-}: FetchPortfolioSentimentArgs): Promise<PortfolioSentimentResult> {
-  const tickers = holdings.map((holding) => holding.symbol);
-  const platforms = PLATFORM_ORDER.filter((platformId) => enabledPlatforms.includes(platformId));
-
-  const settledResponses = await Promise.allSettled(
-    platforms.flatMap((platformId) =>
-      tickers.map(async (ticker) => ({
-        platformId,
-        ticker,
-        response: await fetchStock(network, apiKey, platformId, ticker, lookbackDays, now),
-      })),
-    ),
-  );
-
-  const platformRows = new Map<AdanosPlatformId, Map<string, StockDetailRow>>();
-  const accountStatuses: AdanosAccountStatus[] = [];
-  const errors: string[] = [];
-
-  for (const settledResponse of settledResponses) {
-    if (settledResponse.status === "fulfilled") {
-      const rows = platformRows.get(settledResponse.value.platformId) ?? new Map<string, StockDetailRow>();
-      rows.set(settledResponse.value.ticker.toUpperCase(), settledResponse.value.response.response);
-
-      if (settledResponse.value.response.accountStatus) {
-        accountStatuses.push(settledResponse.value.response.accountStatus);
-      }
-
-      platformRows.set(settledResponse.value.platformId, rows);
-      continue;
-    }
-
-    if (settledResponse.reason instanceof AdanosRequestError && settledResponse.reason.accountStatus) {
-      accountStatuses.push(settledResponse.reason.accountStatus);
-    }
-
-    errors.push(
-      settledResponse.reason instanceof Error ? settledResponse.reason.message : "Request failed",
-    );
-  }
-
-  const rows: PortfolioSentimentRow[] = holdings.map((holding) => {
+export function buildSentimentRows(
+  holdings: TrackedHolding[],
+  platforms: AdanosPlatformId[],
+  platformRows: Map<AdanosPlatformId, Map<string, StockDetailRow>>,
+): PortfolioSentimentRow[] {
+  return holdings.map((holding) => {
     const snapshots: PlatformSnapshot[] = platforms.map((platformId) => {
       const config = PLATFORM_CONFIG[platformId];
       const stock = platformRows.get(platformId)?.get(holding.symbol);
@@ -215,25 +97,18 @@ export async function fetchPortfolioSentiment({
       platforms: snapshots,
     };
   });
-
-  return {
-    holdings: rows,
-    errors,
-    fetchedAt: new Date().toISOString(),
-    quota: mergeAccountStatuses(accountStatuses),
-  };
 }
 
-async function fetchStock(
+export async function fetchComparison(
   network: NetworkAPI,
   apiKey: string,
   platformId: AdanosPlatformId,
-  ticker: string,
+  tickers: string[],
   lookbackDays: number,
   now: Date,
-): Promise<CompareResult> {
-  const config = PLATFORM_CONFIG[platformId];
-  const url = new URL(`${ADANOS_BASE_URL}${config.stockPath}/${encodeURIComponent(ticker)}`);
+) {
+  const url = new URL(`${ADANOS_BASE_URL}/${platformId}/stocks/v1/compare`);
+  url.searchParams.set("tickers", tickers.join(","));
   const dateRange = buildUtcDateRange(lookbackDays, now);
   url.searchParams.set("from", dateRange.from);
   url.searchParams.set("to", dateRange.to);
@@ -247,35 +122,39 @@ async function fetchStock(
     },
   });
 
-  const accountStatusFromHeaders = parseAccountStatusFromHeaders(response);
-
-  if (response.status === 404) {
-    return {
-      response: {
-        ticker,
-        company_name: null,
-        found: false,
-      },
-      accountStatus: accountStatusFromHeaders,
-    };
-  }
-
-  if (!isSuccessful(response.status)) {
-    const errorPayload = readJsonSafely(response);
-    const accountStatusFromError = parseAccountStatusFromError(errorPayload);
-    throw new AdanosRequestError(
-      `${config.label}: ${extractErrorMessage(errorPayload, response.status)}`,
-      mergeAccountStatuses(
-        [accountStatusFromHeaders, accountStatusFromError].filter(
-          (status): status is AdanosAccountStatus => status !== null,
-        ),
-      ),
-    );
-  }
-
+  const body = readJsonSafely(response) as {
+    stocks?: StockDetailRow[];
+    detail?: { in_progress?: number; reset_at?: string; error?: string; message?: string };
+  } | null;
+  const detail = body?.detail;
+  const held = response.status === 429 && (
+    Number(detail?.in_progress) > 0 || /held by requests in progress/i.test(detail?.error ?? "")
+  );
+  const quota = held ? null : (
+    (response.status === 429 ? parseAccountStatusFromError(body) : null)
+    ?? parseAccountStatusFromHeaders(response)
+  );
+  const reset = [getHeader(response.headers, "X-RateLimit-Reset-Monthly"), detail?.reset_at]
+    .map(value => value ? Date.parse(value) : NaN)
+    .find(time => Number.isFinite(time) && time > now.getTime());
+  const stocks = Array.isArray(body?.stocks) && body.stocks.every(row => typeof row?.ticker === "string")
+    ? body.stocks : null;
+  const success = isSuccessful(response.status);
+  const retrySeconds = Number(getHeader(response.headers, "Retry-After"));
   return {
-    response: readJsonSafely(response) as StockDetailRow,
-    accountStatus: accountStatusFromHeaders,
+    // Keep only displayed metrics in durable storage (compare also returns trend histories).
+    stocks: success && stocks ? stocks.map(stock => ({
+      ticker: stock.ticker, company_name: stock.company_name,
+      buzz_score: asNumber(stock.buzz_score), bullish_pct: asNumber(stock.bullish_pct),
+      trend: normalizeTrend(stock.trend), sentiment_score: asNumber(stock.sentiment_score),
+      mentions: asNumber(stock.mentions ?? stock.total_mentions), trade_count: asNumber(stock.trade_count),
+    })) : null,
+    error: success ? (stocks ? null : "Invalid comparison response") : extractErrorMessage(body, response.status),
+    stop: [401, 403, 429].includes(response.status),
+    retryAfterMs: response.status === 429 && Number.isFinite(retrySeconds) && retrySeconds > 0
+      ? retrySeconds * 1000 : undefined,
+    quota,
+    reset,
   };
 }
 
@@ -302,8 +181,9 @@ function extractErrorMessage(payload: unknown, status: number): string {
     return detail;
   }
 
-  if (detail && typeof detail === "object" && "message" in detail) {
-    const message = (detail as { message?: unknown }).message;
+  if (detail && typeof detail === "object") {
+    const fields = detail as { message?: unknown; error?: unknown };
+    const message = fields.message ?? fields.error;
     if (typeof message === "string") {
       return message;
     }
@@ -325,10 +205,7 @@ export function parseAccountStatusFromHeaders(response: NetworkResponse): Adanos
   }
 
   return {
-    status:
-      accountType === "free" && monthlyLimit !== null && (monthlyRemaining ?? 0) <= 0
-        ? "monthly_limit_exceeded"
-        : "active",
+    status: monthlyRemaining === 0 ? "monthly_limit_exceeded" : "active",
     accountType: accountType ?? "free",
     monthlyLimit: monthlyLimit ?? null,
     monthlyUsed,
@@ -371,8 +248,8 @@ export function parseAccountStatusFromError(payload: unknown): AdanosAccountStat
     return null;
   }
 
-  const message = "message" in detail ? detail.message : null;
-  if (typeof message !== "string" || !isMonthlyLimitExceededMessage(message)) {
+  const fields = detail as { error?: string; message?: string };
+  if (!isMonthlyLimitExceededMessage([fields.error, fields.message].join(" "))) {
     return null;
   }
 
@@ -433,38 +310,6 @@ function parseNumberField(value: unknown): number | null {
   }
 
   return null;
-}
-
-export function mergeAccountStatuses(statuses: AdanosAccountStatus[]): AdanosAccountStatus | null {
-  if (statuses.length === 0) {
-    return null;
-  }
-
-  return statuses.reduce((selected, current) => {
-    if (!selected) {
-      return current;
-    }
-
-    if (current.status === "monthly_limit_exceeded" && selected.status !== "monthly_limit_exceeded") {
-      return current;
-    }
-
-    if (selected.status === "monthly_limit_exceeded") {
-      return selected;
-    }
-
-    const selectedRemaining = selected.monthlyRemaining ?? Number.POSITIVE_INFINITY;
-    const currentRemaining = current.monthlyRemaining ?? Number.POSITIVE_INFINITY;
-    if (currentRemaining < selectedRemaining) {
-      return current;
-    }
-
-    if (current.monthlyUsed > selected.monthlyUsed) {
-      return current;
-    }
-
-    return selected;
-  }, null as AdanosAccountStatus | null);
 }
 
 function average(values: number[]): number {

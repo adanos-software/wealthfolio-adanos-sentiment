@@ -57,8 +57,6 @@ export default function SettingsPage({ ctx }: SettingsPageProps) {
   const handleSaveApiKey = async () => {
     const nextApiKey = draftApiKey.trim() || null;
     await saveApiKey(nextApiKey);
-    await clearAccountStatus();
-
     if (nextApiKey) {
       await refreshAccountStatus(nextApiKey);
     }
@@ -120,8 +118,7 @@ export default function SettingsPage({ ctx }: SettingsPageProps) {
                 Stored with Wealthfolio's encrypted addon secrets storage, not in local storage.
               </p>
               <p className="text-muted-foreground text-xs">
-                This version uses the existing Adanos stock detail endpoints for source cards, so a
-                dashboard refresh can consume multiple monthly requests on free plans.
+                The dashboard batches up to ten tickers per source and saves the results locally.
               </p>
             </div>
 
@@ -167,7 +164,7 @@ export default function SettingsPage({ ctx }: SettingsPageProps) {
           <CardContent className="space-y-4">
             {!apiKey ? (
               <p className="text-muted-foreground text-sm">
-                Save an API key above to verify your account type and remaining monthly requests.
+                Save an API key and open the dashboard to see your account type and monthly usage.
               </p>
             ) : accountStatusLoading ? (
               <div className="text-muted-foreground flex items-center gap-2 text-sm">
@@ -177,7 +174,7 @@ export default function SettingsPage({ ctx }: SettingsPageProps) {
             ) : accountStatusRefreshing ? (
               <div className="text-muted-foreground flex items-center gap-2 text-sm">
                 <Icons.Spinner className="h-4 w-4 animate-spin" />
-                Checking Adanos account status...
+                Loading saved account status...
               </div>
             ) : accountStatus ? (
               <div className="space-y-4">
@@ -190,7 +187,7 @@ export default function SettingsPage({ ctx }: SettingsPageProps) {
                   <div className="text-muted-foreground text-xs">
                     {accountStatus.hasUnlimitedRequests
                       ? "Paid plans remove the monthly cap while keeping your current API key."
-                      : "Free requests remaining this calendar month."}
+                      : "Requests remaining in the current quota window."}
                   </div>
                 </div>
 
@@ -234,7 +231,7 @@ export default function SettingsPage({ ctx }: SettingsPageProps) {
                     Refresh status
                   </Button>
                   <span className="text-muted-foreground text-xs">
-                    Uses 1 API request. {formatFetchedAtLabel(accountStatus.checkedAt)}
+                    Reads the locally saved status. {formatFetchedAtLabel(accountStatus.checkedAt)}
                   </span>
                 </div>
 
@@ -271,7 +268,7 @@ export default function SettingsPage({ ctx }: SettingsPageProps) {
               </div>
             ) : accountStatusError ? (
               <div className="space-y-3">
-                <p className="text-sm font-medium">Could not verify this API key.</p>
+                <p className="text-sm font-medium">Could not load the saved account status.</p>
                 <p className="text-muted-foreground text-xs">{accountStatusError.message}</p>
                 <div className="flex flex-wrap gap-2">
                   <Button
@@ -291,8 +288,7 @@ export default function SettingsPage({ ctx }: SettingsPageProps) {
             ) : (
               <div className="space-y-4">
                 <p className="text-muted-foreground text-sm">
-                  No recent quota headers captured yet. Run a status check here or refresh the
-                  dashboard once to populate account type and monthly usage.
+                  The next daily dashboard update will save your account type and monthly usage.
                 </p>
                 <div className="flex flex-wrap items-center gap-2">
                   <Button
@@ -303,7 +299,7 @@ export default function SettingsPage({ ctx }: SettingsPageProps) {
                     Check now
                   </Button>
                   <span className="text-muted-foreground text-xs">
-                    Uses 1 API request.
+                    Reads the locally saved status.
                   </span>
                 </div>
                 <p className="text-muted-foreground text-xs">

@@ -1,15 +1,12 @@
+import { apiKeyId } from "./api-key-id";
 import type { StorageAPI } from "@wealthfolio/addon-sdk";
 import type { AdanosAccountStatus } from "../types";
 
 const STORAGE_KEY = "adanos_account_status";
 
 interface StoredAccountStatus {
-  keySuffix: string;
+  keyId: string;
   status: AdanosAccountStatus;
-}
-
-function getKeySuffix(apiKey: string): string {
-  return apiKey.slice(-6);
 }
 
 export async function loadStoredAccountStatus(
@@ -27,7 +24,7 @@ export async function loadStoredAccountStatus(
     }
 
     const parsed = JSON.parse(raw) as StoredAccountStatus;
-    if (!parsed?.status || parsed.keySuffix !== getKeySuffix(apiKey)) {
+    if (!parsed?.status || parsed.keyId !== apiKeyId(apiKey)) {
       return null;
     }
 
@@ -43,7 +40,7 @@ export async function saveStoredAccountStatus(
   status: AdanosAccountStatus,
 ): Promise<void> {
   const payload: StoredAccountStatus = {
-    keySuffix: getKeySuffix(apiKey),
+    keyId: apiKeyId(apiKey),
     status,
   };
 

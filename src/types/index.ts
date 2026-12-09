@@ -85,6 +85,9 @@ export interface PortfolioSentimentRow extends TrackedHolding {
 export interface PortfolioSentimentResult {
   holdings: PortfolioSentimentRow[];
   errors: string[];
-  fetchedAt: string;
+  fetchedAt: string | null;
+  nextRefreshAt: number;
+  quotaPaused: boolean;
+  estimatedReset: boolean;
   quota: AdanosAccountStatus | null;
 }

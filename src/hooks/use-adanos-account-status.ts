@@ -1,14 +1,13 @@
+import { apiKeyId } from "../lib/api-key-id";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { AddonContext } from "@wealthfolio/addon-sdk";
-import { fetchAccountStatus } from "../lib/adanos-client";
 import {
   clearStoredAccountStatus,
   loadStoredAccountStatus,
-  saveStoredAccountStatus,
 } from "../lib/account-status-storage";
 
 export function getAccountStatusQueryKey(apiKey: string | null) {
-  return ["adanos-account-status", apiKey ? apiKey.slice(-6) : "missing"] as const;
+  return ["adanos-account-status", apiKey ? apiKeyId(apiKey) : "missing"] as const;
 }
 
 export function useAdanosAccountStatus(ctx: AddonContext, apiKey: string | null) {
@@ -18,7 +17,7 @@ export function useAdanosAccountStatus(ctx: AddonContext, apiKey: string | null)
   const query = useQuery({
     queryKey,
     queryFn: async () => loadStoredAccountStatus(ctx.api.storage, apiKey),
-    staleTime: Infinity,
+    staleTime: 0,
   });
 
   const mutation = useMutation({
@@ -29,9 +28,7 @@ export function useAdanosAccountStatus(ctx: AddonContext, apiKey: string | null)
         return null;
       }
 
-      const status = await fetchAccountStatus(ctx.api.network, effectiveApiKey);
-      await saveStoredAccountStatus(ctx.api.storage, effectiveApiKey, status);
-      return status;
+      return loadStoredAccountStatus(ctx.api.storage, effectiveApiKey);
     },
   });
 

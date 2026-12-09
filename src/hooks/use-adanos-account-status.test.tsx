@@ -9,20 +9,13 @@ import type { AdanosAccountStatus } from "../types";
 import { useAdanosAccountStatus } from "./use-adanos-account-status";
 
 const mocks = vi.hoisted(() => ({
-  fetchAccountStatus: vi.fn(),
   clearStoredAccountStatus: vi.fn(),
   loadStoredAccountStatus: vi.fn(),
-  saveStoredAccountStatus: vi.fn(),
-}));
-
-vi.mock("../lib/adanos-client", () => ({
-  fetchAccountStatus: mocks.fetchAccountStatus,
 }));
 
 vi.mock("../lib/account-status-storage", () => ({
   clearStoredAccountStatus: mocks.clearStoredAccountStatus,
   loadStoredAccountStatus: mocks.loadStoredAccountStatus,
-  saveStoredAccountStatus: mocks.saveStoredAccountStatus,
 }));
 
 function createWrapper() {
@@ -48,25 +41,6 @@ const ctx = {
 describe("useAdanosAccountStatus", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    const storedStatuses = new Map<string, AdanosAccountStatus>();
-
-    mocks.loadStoredAccountStatus.mockImplementation((_storage: unknown, apiKey: string | null) => {
-      if (!apiKey) {
-        return null;
-      }
-
-      return storedStatuses.get(apiKey) ?? null;
-    });
-
-    mocks.saveStoredAccountStatus.mockImplementation(
-      (_storage: unknown, apiKey: string, status: AdanosAccountStatus) => {
-        storedStatuses.set(apiKey, status);
-      },
-    );
-
-    mocks.clearStoredAccountStatus.mockImplementation(() => {
-      storedStatuses.clear();
-    });
   });
 
   it("updates the visible status when the API key changes and a refresh uses the new key", async () => {
@@ -102,10 +76,8 @@ describe("useAdanosAccountStatus", () => {
         return professionalStatus;
       }
 
-      return null;
+      return apiKey === newKey ? freeStatus : null;
     });
-
-    mocks.fetchAccountStatus.mockResolvedValue(freeStatus);
 
     const { result, rerender } = renderHook(
       ({ apiKey }: { apiKey: string | null }) => useAdanosAccountStatus(ctx, apiKey),
@@ -129,11 +101,7 @@ describe("useAdanosAccountStatus", () => {
       expect(result.current.accountStatus).toEqual(freeStatus);
     });
 
-    expect(mocks.fetchAccountStatus).toHaveBeenCalledWith(ctx.api.network, newKey);
-    expect(mocks.saveStoredAccountStatus).toHaveBeenCalledWith(
-      ctx.api.storage,
-      newKey,
-      freeStatus,
-    );
+    expect(mocks.loadStoredAccountStatus).toHaveBeenCalledWith(ctx.api.storage, newKey);
+    expect(ctx.api.network.request).not.toHaveBeenCalled();
   });
 });

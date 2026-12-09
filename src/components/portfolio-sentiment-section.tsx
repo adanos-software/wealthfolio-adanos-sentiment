@@ -47,8 +47,7 @@ export default function PortfolioSentimentSection({
   refetch,
 }: PortfolioSentimentSectionProps) {
   const summary = buildSummary(data, preferences.enabledPlatforms.length);
-  const monthlyLimitErrors = (data?.errors ?? []).filter(isMonthlyLimitExceededMessage);
-  const otherErrors = (data?.errors ?? []).filter((message) => !isMonthlyLimitExceededMessage(message));
+  const otherErrors = (data?.errors ?? []).filter((message) => !data?.quotaPaused || !isMonthlyLimitExceededMessage(message));
 
   return (
     <section className="space-y-6">
@@ -101,15 +100,15 @@ export default function PortfolioSentimentSection({
             />
           </div>
 
-          {monthlyLimitErrors.length > 0 && (
+          {data?.quotaPaused && (
             <Card className="border-destructive/10 bg-destructive/10">
               <CardHeader>
-                <CardTitle>Free monthly limit reached</CardTitle>
+                <CardTitle>Monthly limit reached</CardTitle>
               </CardHeader>
               <CardContent className="space-y-3">
                 <p className="text-sm">
-                  Your Adanos free account has used all 250 monthly requests. Upgrade for unlimited
-                  requests. Your current API key stays the same after upgrading.
+                  {data.estimatedReset ? "Adanos did not report a reset time. Next check" : "Requests resume"}
+                  {" "}{new Date(data.nextRefreshAt).toLocaleString()}.
                 </p>
                 <div className="flex flex-wrap gap-2">
                   <Button asChild>

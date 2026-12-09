@@ -20,10 +20,10 @@ const lookbackItems = [
 
 export default function DashboardPage({ ctx }: DashboardPageProps) {
   const { apiKey, isLoading: apiKeyLoading } = useAdanosApiKey(ctx);
-  const { preferences, updatePreferences } = useAdanosPreferences(ctx);
+  const { preferences, updatePreferences, isLoading: preferencesLoading } = useAdanosPreferences(ctx);
   const sentimentQuery = usePortfolioSentiment({
     ctx,
-    apiKey,
+    apiKey: preferencesLoading ? null : apiKey,
     preferences,
   });
   const sourcesLabel = preferences.enabledPlatforms.map(getPlatformLabel).join(" • ");
@@ -50,7 +50,7 @@ export default function DashboardPage({ ctx }: DashboardPageProps) {
             <Button
               variant="outline"
               onClick={() => sentimentQuery.refetch()}
-              disabled={!apiKey || sentimentQuery.isFetching || apiKeyLoading}
+              disabled={!apiKey || sentimentQuery.isFetching || apiKeyLoading || preferencesLoading}
               className="rounded-full shadow-sm"
             >
               {sentimentQuery.isFetching ? (
@@ -102,7 +102,7 @@ export default function DashboardPage({ ctx }: DashboardPageProps) {
           preferences={preferences}
           data={sentimentQuery.data}
           error={sentimentQuery.error}
-          isLoading={sentimentQuery.isLoading}
+          isLoading={preferencesLoading || sentimentQuery.isLoading}
           refetch={sentimentQuery.refetch}
         />
       </PageContent>
