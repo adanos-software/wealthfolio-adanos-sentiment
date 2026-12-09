@@ -481,7 +481,7 @@ export function getEstimatedDashboardRequestCount(
   enabledPlatformCount: number,
   trackedHoldings = 10,
 ): number {
-  return Math.max(0, enabledPlatformCount) * Math.max(0, trackedHoldings);
+  return trackedHoldings > 0 ? Math.max(0, enabledPlatformCount) : 0;
 }
 
 export function formatDashboardRequestEstimate(
@@ -492,10 +492,7 @@ export function formatDashboardRequestEstimate(
   const holdingCount = Math.max(0, trackedHoldings);
   const requestCount = getEstimatedDashboardRequestCount(platformCount, holdingCount);
   const requestLabel = requestCount === 1 ? "request" : "requests";
-  const platformLabel = platformCount === 1 ? "platform" : "platforms";
-  const holdingLabel = holdingCount === 1 ? "holding" : "holdings";
-
-  return `Up to ${requestCount} API ${requestLabel} per full dashboard refresh (${holdingCount} ${holdingLabel} x ${platformCount} ${platformLabel}).`;
+  return `Up to ${requestCount} API ${requestLabel} per daily batch, one per enabled source.`;
 }
 
 export function formatAccountTypeLabel(value: string): string {

@@ -1,7 +1,8 @@
+import { apiKeyId } from "../lib/api-key-id";
 import { useQuery } from "@tanstack/react-query";
 import type { AddonContext } from "@wealthfolio/addon-sdk";
 import React from "react";
-import { fetchPortfolioSentiment } from "../lib/adanos-client";
+import { fetchPortfolioSentiment } from "../lib/daily-sentiment";
 import { saveStoredAccountStatus } from "../lib/account-status-storage";
 import { buildTrackedHoldings } from "../lib/utils";
 import type { AdanosPreferences, PortfolioSentimentResult } from "../types";
@@ -16,7 +17,7 @@ export function usePortfolioSentiment({ ctx, apiKey, preferences }: UsePortfolio
   const query = useQuery<PortfolioSentimentResult>({
     queryKey: [
       "adanos-portfolio-sentiment",
-      apiKey ? apiKey.slice(-6) : "missing",
+      apiKey ? apiKeyId(apiKey) : "missing",
       preferences.lookbackDays,
       preferences.enabledPlatforms.join(","),
     ],
@@ -28,16 +29,8 @@ export function usePortfolioSentiment({ ctx, apiKey, preferences }: UsePortfolio
         throw new Error("Adanos API key is not configured.");
       }
 
-      if (trackedHoldings.length === 0) {
-        return {
-          holdings: [],
-          errors: [],
-          fetchedAt: new Date().toISOString(),
-          quota: null,
-        };
-      }
-
       return fetchPortfolioSentiment({
+        storage: ctx.api.storage,
         network: ctx.api.network,
         apiKey,
         holdings: trackedHoldings,
@@ -47,6 +40,12 @@ export function usePortfolioSentiment({ ctx, apiKey, preferences }: UsePortfolio
     },
     enabled: Boolean(apiKey),
     staleTime: 60 * 1000,
+    refetchInterval: query => {
+      if (query.state.status === "error") return 5 * 60 * 1000;
+      const next = query.state.data?.nextRefreshAt;
+      // Browser timers accept at most a signed 32-bit delay.
+      return next ? Math.max(1, Math.min(next - Date.now(), 2_147_483_647)) : false;
+    },
     gcTime: 5 * 60 * 1000,
   });
 

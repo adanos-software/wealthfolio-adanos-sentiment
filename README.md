@@ -78,21 +78,28 @@ The generated ZIP in `dist/` contains the manifest and production bundle.
 ## Data and permissions
 
 - The API key is encrypted in Wealthfolio's add-on-scoped secrets storage.
-- Preferences and cached quota metadata use Wealthfolio's durable add-on storage.
+- Preferences, sentiment results and quota metadata use Wealthfolio's durable add-on storage.
 - Portfolio ticker symbols are sent only to `https://api.adanos.org`, through
   Wealthfolio's network broker. The allowed host is declared in `manifest.json`.
 - The add-on reads holdings but does not place trades or modify portfolio data.
 
 ## Request usage
 
-- Account status checks use 1 API request.
-- The dashboard currently uses the existing Adanos stock detail endpoints to
-  surface source-level `bullish_pct` and `trend`.
-- Requests use explicit inclusive UTC `from` and `to` dates.
-- A full dashboard refresh can therefore use multiple requests on free plans, up
-  to `10 holdings x 4 platforms` in the current UI.
-- If a free account reaches the monthly cap, the add-on links to the pricing
-  page. The API key remains valid after upgrading.
+The dashboard sends up to ten tickers together in one `/compare` request per
+enabled source, using inclusive UTC dates. With four sources this costs up to four
+requests per daily batch. Reopening Wealthfolio, refreshing, or changing the lookback
+uses the local cache until the next UTC day. Newly enabled sources join the next
+daily batch. If Wealthfolio closes mid-batch, reopening can finish the sources
+that have not yet been attempted. If a source fails, its last successful
+comparison remains visible with the original date and lookback. Settings reads
+quota information from dashboard responses without making a separate request.
+
+When a response exhausts the monthly allowance, the dashboard stops immediately,
+including when the last allowed request succeeds. It resumes at the reset time
+reported by Adanos, on the dashboard or the next time it opens. If no reset time
+is available, it waits 31 days before checking again. Temporary rate limits end
+the current batch. A new attempt waits for both the next UTC day and any
+provider-specified retry delay.
 
 ## License
 

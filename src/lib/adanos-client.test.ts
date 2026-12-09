@@ -2,12 +2,11 @@ import type { NetworkAPI, NetworkRequest, NetworkResponse } from "@wealthfolio/a
 import { describe, expect, it, vi } from "vitest";
 import {
   buildUtcDateRange,
-  fetchAccountStatus,
-  fetchPortfolioSentiment,
-  mergeAccountStatuses,
   parseAccountStatusFromError,
   parseAccountStatusFromHeaders,
 } from "./adanos-client";
+
+import { fetchPortfolioSentiment } from "./daily-sentiment";
 
 const API_KEY = "placeholder";
 
@@ -75,75 +74,11 @@ describe("Adanos network client", () => {
     });
   });
 
-  it("prefers exhausted quota states when merging", () => {
-    const base = {
-      accountType: "free" as const,
-      monthlyLimit: 250,
-      hasUnlimitedRequests: false,
-      pricingUrl: "https://adanos.org/pricing",
-      apiKeyPersistsAfterUpgrade: true,
-    };
-    const merged = mergeAccountStatuses([
-      {
-        ...base,
-        status: "active",
-        monthlyUsed: 120,
-        monthlyRemaining: 130,
-        checkedAt: "2026-03-16T20:00:00.000Z",
-      },
-      {
-        ...base,
-        status: "monthly_limit_exceeded",
-        monthlyUsed: 250,
-        monthlyRemaining: 0,
-        checkedAt: "2026-03-16T20:00:01.000Z",
-      },
-    ]);
-
-    expect(merged?.status).toBe("monthly_limit_exceeded");
-    expect(merged?.monthlyRemaining).toBe(0);
-  });
-
-  it("returns quota status instead of throwing on a brokered 429 response", async () => {
-    const network = networkWith(async () =>
-      response(
-        {
-          detail: {
-            message: "Free tier limit of 250 requests per month exceeded",
-            limit: 250,
-            used: 250,
-            account_type: "free",
-          },
-        },
-        429,
-        {
-          "X-Account-Type": "free",
-          "X-RateLimit-Limit-Monthly": "250",
-          "X-RateLimit-Remaining-Monthly": "0",
-          "X-RateLimit-Used-Monthly": "250",
-        },
-      ),
-    );
-
-    await expect(
-      fetchAccountStatus(network, API_KEY, new Date("2026-08-25T12:00:00Z")),
-    ).resolves.toMatchObject({
-      status: "monthly_limit_exceeded",
-      accountType: "free",
-      monthlyRemaining: 0,
-    });
-    expect(network.request).toHaveBeenCalledWith({
-      url: "https://api.adanos.org/reddit/stocks/v1/compare?tickers=TSLA&from=2026-08-25&to=2026-08-25",
-      method: "GET",
-      headers: { Accept: "application/json", "X-API-Key": API_KEY },
-    });
-  });
-
   it("uses the network broker and explicit dates for each source", async () => {
     const network = networkWith(async ({ url }) => {
       const source = url.includes("/polymarket/") ? "polymarket" : "reddit";
       return response(
-        {
+        { stocks: [{
           ticker: "TSLA",
           company_name: "Tesla, Inc.",
           found: true,
@@ -153,7 +88,7 @@ describe("Adanos network client", () => {
           mentions: source === "reddit" ? 650 : undefined,
           trade_count: source === "polymarket" ? 3485 : undefined,
           trend: "falling",
-        },
+        }] },
         200,
         {
           "X-Account-Type": "free",
@@ -167,6 +102,7 @@ describe("Adanos network client", () => {
     const result = await fetchPortfolioSentiment({
       network,
       apiKey: API_KEY,
+      storage: { get: async () => null, set: async () => {} },
       holdings: [
         {
           symbol: "TSLA",
@@ -183,8 +119,8 @@ describe("Adanos network client", () => {
 
     const urls = network.request.mock.calls.map(([request]) => request.url);
     expect(urls).toEqual([
-      "https://api.adanos.org/reddit/stocks/v1/stock/TSLA?from=2026-08-19&to=2026-08-25",
-      "https://api.adanos.org/polymarket/stocks/v1/stock/TSLA?from=2026-08-19&to=2026-08-25",
+      "https://api.adanos.org/reddit/stocks/v1/compare?tickers=TSLA&from=2026-08-19&to=2026-08-25",
+      "https://api.adanos.org/polymarket/stocks/v1/compare?tickers=TSLA&from=2026-08-19&to=2026-08-25",
     ]);
     expect(network.request).toHaveBeenCalledWith(
       expect.objectContaining({

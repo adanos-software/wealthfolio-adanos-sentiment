@@ -21,7 +21,7 @@ function createStorage(): StorageAPI {
 }
 
 describe("account status storage", () => {
-  it("uses Wealthfolio storage and isolates cached status by API-key suffix", async () => {
+  it("uses Wealthfolio storage and isolates cached status even for API keys sharing a suffix", async () => {
     const storage = createStorage();
     const status: AdanosAccountStatus = {
       status: "active",
@@ -38,8 +38,13 @@ describe("account status storage", () => {
     await saveStoredAccountStatus(storage, "test-key-abcdef", status);
 
     await expect(loadStoredAccountStatus(storage, "test-key-abcdef")).resolves.toEqual(status);
-    await expect(loadStoredAccountStatus(storage, "test-key-other0")).resolves.toBeNull();
+    await expect(loadStoredAccountStatus(storage, "another-key-abcdef")).resolves.toBeNull();
 
+    // Older entries only identified the suffix, so their owner is ambiguous.
+    await storage.set("adanos_account_status", JSON.stringify({ keySuffix: "abcdef", status }));
+    await expect(loadStoredAccountStatus(storage, "another-key-abcdef")).resolves.toBeNull();
+
+    await saveStoredAccountStatus(storage, "test-key-abcdef", status);
     await clearStoredAccountStatus(storage);
     await expect(loadStoredAccountStatus(storage, "test-key-abcdef")).resolves.toBeNull();
   });

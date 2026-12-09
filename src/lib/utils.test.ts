@@ -71,17 +71,17 @@ describe("trend helpers", () => {
 
 describe("request estimate helpers", () => {
   it("calculates the upper-bound dashboard request count", () => {
-    expect(getEstimatedDashboardRequestCount(4)).toBe(40);
-    expect(getEstimatedDashboardRequestCount(2, 5)).toBe(10);
+    expect(getEstimatedDashboardRequestCount(4)).toBe(4);
+    expect(getEstimatedDashboardRequestCount(2, 5)).toBe(2);
     expect(getEstimatedDashboardRequestCount(0, 10)).toBe(0);
   });
 
   it("formats the request estimate copy for settings", () => {
     expect(formatDashboardRequestEstimate(4)).toBe(
-      "Up to 40 API requests per full dashboard refresh (10 holdings x 4 platforms).",
+      "Up to 4 API requests per daily batch, one per enabled source.",
     );
     expect(formatDashboardRequestEstimate(1, 1)).toBe(
-      "Up to 1 API request per full dashboard refresh (1 holding x 1 platform).",
+      "Up to 1 API request per daily batch, one per enabled source.",
     );
   });
 });
