@@ -20,10 +20,11 @@ const lookbackItems = [
 
 export default function DashboardPage({ ctx }: DashboardPageProps) {
   const { apiKey, isLoading: apiKeyLoading } = useAdanosApiKey(ctx);
-  const { preferences, updatePreferences } = useAdanosPreferences(ctx);
+  const { preferences, updatePreferences, isLoading: preferencesLoading } = useAdanosPreferences(ctx);
   const sentimentQuery = usePortfolioSentiment({
     ctx,
-    apiKey,
+    // Wait for the saved sources, or the defaults would spend requests first.
+    apiKey: preferencesLoading ? null : apiKey,
     preferences,
   });
   const sourcesLabel = preferences.enabledPlatforms.map(getPlatformLabel).join(" • ");
@@ -102,7 +103,7 @@ export default function DashboardPage({ ctx }: DashboardPageProps) {
           preferences={preferences}
           data={sentimentQuery.data}
           error={sentimentQuery.error}
-          isLoading={sentimentQuery.isLoading}
+          isLoading={preferencesLoading || sentimentQuery.isLoading}
           refetch={sentimentQuery.refetch}
         />
       </PageContent>

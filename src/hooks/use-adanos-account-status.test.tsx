@@ -80,7 +80,7 @@ describe("useAdanosAccountStatus", () => {
       monthlyUsed: 39875,
       monthlyRemaining: null,
       hasUnlimitedRequests: true,
-      pricingUrl: "https://adanos.org/pricing",
+      pricingUrl: "https://adanos.com/pricing",
       apiKeyPersistsAfterUpgrade: true,
       checkedAt: "2026-03-16T21:00:00.000Z",
     };
@@ -92,7 +92,7 @@ describe("useAdanosAccountStatus", () => {
       monthlyUsed: 5,
       monthlyRemaining: 245,
       hasUnlimitedRequests: false,
-      pricingUrl: "https://adanos.org/pricing",
+      pricingUrl: "https://adanos.com/pricing",
       apiKeyPersistsAfterUpgrade: true,
       checkedAt: "2026-03-16T21:01:00.000Z",
     };

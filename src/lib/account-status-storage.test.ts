@@ -30,7 +30,7 @@ describe("account status storage", () => {
       monthlyUsed: 10,
       monthlyRemaining: 240,
       hasUnlimitedRequests: false,
-      pricingUrl: "https://adanos.org/pricing",
+      pricingUrl: "https://adanos.com/pricing",
       apiKeyPersistsAfterUpgrade: true,
       checkedAt: "2026-08-25T12:00:00.000Z",
     };

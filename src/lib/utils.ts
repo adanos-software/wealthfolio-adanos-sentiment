@@ -3,8 +3,9 @@ import type {
   AdanosPreferences,
   AdanosTrend,
   CompositeAlignment,
-  CompositeRecommendation,
+  CompositeSignal,
   PlatformSnapshot,
+  SentimentSide,
   TrackedHolding,
 } from "../types";
 
@@ -31,7 +32,7 @@ export const DEFAULT_PREFERENCES: AdanosPreferences = {
   enabledPlatforms: ["reddit", "x", "news", "polymarket"],
 };
 
-export const ADANOS_PRICING_URL = "https://adanos.org/pricing";
+export const ADANOS_PRICING_URL = "https://adanos.com/pricing";
 
 const FIAT_SYMBOLS = new Set([
   "AUD",
@@ -172,38 +173,6 @@ export function formatCurrency(
   }).format(value);
 }
 
-export function getSentimentLabel(value: number | null | undefined): string {
-  if (value === null || value === undefined || Number.isNaN(value)) {
-    return "No signal";
-  }
-
-  if (value >= 0.15) {
-    return "Bullish";
-  }
-
-  if (value <= -0.15) {
-    return "Bearish";
-  }
-
-  return "Neutral";
-}
-
-export function getSentimentClasses(value: number | null | undefined): string {
-  if (value === null || value === undefined || Number.isNaN(value)) {
-    return "border border-border/70 bg-background text-muted-foreground";
-  }
-
-  if (value >= 0.15) {
-    return "border border-success/20 bg-success/10 text-success";
-  }
-
-  if (value <= -0.15) {
-    return "border border-destructive/20 bg-destructive/10 text-destructive";
-  }
-
-  return "border border-warning/20 bg-warning/10 text-warning";
-}
-
 export function getCoverageLabel(coverage: number, totalPlatforms: number): string {
   if (coverage === 0) {
     return "No platform data";
@@ -220,29 +189,41 @@ export function formatTrendLabel(value: AdanosTrend | null | undefined): string 
   return `${value.charAt(0).toUpperCase()}${value.slice(1)}`;
 }
 
-export function formatSignedNumber(value: number | null | undefined, digits = 1): string {
-  if (value === null || value === undefined || Number.isNaN(value)) {
-    return "No data";
+/**
+ * Most mentions are neutral, so the bullish share is weighed against the bearish share, never
+ * against 50%. Up to 2 points apart counts as mixed, as in the rankings on adanos.com.
+ */
+export function getSentimentSide(
+  bullishPct: number | null | undefined,
+  bearishPct: number | null | undefined,
+): SentimentSide | null {
+  if (typeof bullishPct !== "number" || typeof bearishPct !== "number") {
+    return null;
   }
 
-  const rounded = value.toFixed(digits);
-  return value > 0 ? `+${rounded}` : rounded;
+  const lead = Math.round(bullishPct) - Math.round(bearishPct);
+  if (lead > 2) {
+    return "bullish";
+  }
+
+  return lead < -2 ? "bearish" : "mixed";
 }
 
-export function getBullishValueClass(value: number | null | undefined): string {
-  if (value === null || value === undefined || Number.isNaN(value)) {
-    return "";
-  }
+export function formatSentimentSide(side: SentimentSide | null | undefined): string {
+  return side ? `${side.charAt(0).toUpperCase()}${side.slice(1)}` : "No signal";
+}
 
-  if (value >= 55) {
-    return "text-success";
+export function getSideValueClass(side: SentimentSide | null | undefined): string {
+  switch (side) {
+    case "bullish":
+      return "text-success";
+    case "bearish":
+      return "text-destructive";
+    case "mixed":
+      return "text-warning";
+    default:
+      return "";
   }
-
-  if (value <= 45) {
-    return "text-destructive";
-  }
-
-  return "text-warning";
 }
 
 export function getTrendValueClass(value: AdanosTrend | null | undefined): string {
@@ -258,62 +239,26 @@ export function getTrendValueClass(value: AdanosTrend | null | undefined): strin
   }
 }
 
-export function buildCompositeSignal(platforms: PlatformSnapshot[]) {
-  const sourceEntries = platforms.filter(
-    (platform) =>
-      platform.buzzScore !== null &&
-      platform.bullishPct !== null &&
-      platform.trend !== null,
+export function buildCompositeSignal(platforms: PlatformSnapshot[]): CompositeSignal | null {
+  const rated = platforms.filter(
+    (platform) => getSentimentSide(platform.bullishPct, platform.bearishPct) !== null,
   );
+  const bullishAverage = averageFinite(rated.map((platform) => platform.bullishPct));
+  const bearishAverage = averageFinite(rated.map((platform) => platform.bearishPct));
+  const side = getSentimentSide(bullishAverage, bearishAverage);
 
-  if (sourceEntries.length === 0) {
+  if (rated.length === 0 || side === null) {
     return null;
   }
 
-  const avgBullish = averageFinite(sourceEntries.map((platform) => platform.bullishPct));
-  const avgBuzz = averageFinite(sourceEntries.map((platform) => platform.buzzScore));
-  const bullishValues = sourceEntries
-    .map((platform) => platform.bullishPct)
-    .filter((value): value is number => value !== null);
-  const trendConsensus = averageFinite(sourceEntries.map((platform) => trendToNumber(platform.trend)));
-  const bullishSourceCount = sourceEntries.filter((platform) => (platform.bullishPct ?? 0) >= 55).length;
-  const bearishSourceCount = sourceEntries.filter((platform) => (platform.bullishPct ?? 0) <= 45).length;
-  const alignmentRange =
-    bullishValues.length > 1 ? Math.max(...bullishValues) - Math.min(...bullishValues) : 0;
-  const recommendation = getCompositeRecommendation({
-    avgBullish,
-    avgBuzz,
-    trendConsensus,
-    sourceCount: sourceEntries.length,
-    alignmentRange,
-    bullishSourceCount,
-    bearishSourceCount,
-  });
-
   return {
-    score: recommendation.score,
-    conviction: recommendation.conviction,
-    bullishAverage: roundTo(avgBullish, 1),
-    sourceAlignment: getSourceAlignment(alignmentRange),
-    recommendation,
-    sourceCount: sourceEntries.length,
+    side,
+    bullishAverage,
+    bearishAverage,
+    sourceAlignment: getSourceAlignment(
+      rated.map((platform) => getSentimentSide(platform.bullishPct, platform.bearishPct)),
+    ),
   };
-}
-
-export function getRecommendationValueClass(value: number | null | undefined): string {
-  if (value === null || value === undefined || Number.isNaN(value)) {
-    return "";
-  }
-
-  if (value > 0) {
-    return "text-success";
-  }
-
-  if (value < 0) {
-    return "text-destructive";
-  }
-
-  return "text-warning";
 }
 
 export function getAlignmentValueClass(value: CompositeAlignment | null | undefined): string {
@@ -329,27 +274,17 @@ export function getAlignmentValueClass(value: CompositeAlignment | null | undefi
   }
 }
 
-export function getRecommendationBadgeClasses(
-  recommendation: CompositeRecommendation | null | undefined,
-): string {
-  switch (recommendation?.className) {
-    case "buy":
+export function getSideBadgeClasses(side: SentimentSide | null | undefined): string {
+  switch (side) {
+    case "bullish":
       return "border border-success/20 bg-success/10 text-success";
-    case "sell":
+    case "bearish":
       return "border border-destructive/20 bg-destructive/10 text-destructive";
-    case "hold":
+    case "mixed":
       return "border border-warning/20 bg-warning/10 text-warning";
     default:
       return "border border-border/70 bg-background text-muted-foreground";
   }
-}
-
-export function getStrongestHoldingLabel(platforms: PlatformSnapshot[]): string {
-  const strongest = [...platforms]
-    .filter((platform) => platform.buzzScore !== null)
-    .sort((left, right) => (right.buzzScore ?? 0) - (left.buzzScore ?? 0))[0];
-
-  return strongest ? `${strongest.label} ${Math.round(strongest.buzzScore ?? 0)}` : "No data";
 }
 
 function averageFinite(values: Array<number | null>): number {
@@ -361,103 +296,18 @@ function averageFinite(values: Array<number | null>): number {
   return clean.reduce((total, value) => total + value, 0) / clean.length;
 }
 
-function trendToNumber(trend: AdanosTrend | null): number {
-  if (trend === "rising") {
-    return 1;
+function getSourceAlignment(sides: Array<SentimentSide | null>): CompositeAlignment {
+  if (sides.length === 1) {
+    return { label: "Single source", className: "mixed" };
   }
 
-  if (trend === "falling") {
-    return -1;
+  if (sides.includes("bullish") && sides.includes("bearish")) {
+    return { label: "Wide divergence", className: "divergent" };
   }
 
-  return 0;
-}
-
-function clamp(value: number, min: number, max: number): number {
-  return Math.min(max, Math.max(min, value));
-}
-
-function roundTo(value: number, digits = 1): number {
-  const factor = 10 ** digits;
-  return Math.round(value * factor) / factor;
-}
-
-function getCompositeRecommendation({
-  avgBullish,
-  avgBuzz,
-  trendConsensus,
-  sourceCount,
-  alignmentRange,
-  bullishSourceCount,
-  bearishSourceCount,
-}: {
-  avgBullish: number;
-  avgBuzz: number;
-  trendConsensus: number;
-  sourceCount: number;
-  alignmentRange: number;
-  bullishSourceCount: number;
-  bearishSourceCount: number;
-}): CompositeRecommendation {
-  let score =
-    (avgBullish - 50) * 1.3 +
-    trendConsensus * 7 +
-    clamp(avgBuzz - 60, -10, 20) * 0.2 +
-    (sourceCount - 2) * 1.5;
-
-  if (bullishSourceCount >= 3) {
-    score += 3;
-  }
-
-  if (bearishSourceCount >= 3) {
-    score -= 3;
-  }
-
-  if (alignmentRange >= 26 && Math.abs(score) < 12) {
-    score *= 0.55;
-  }
-
-  let label: CompositeRecommendation["label"] = "Hold";
-  if (score >= 8) {
-    label = "Buy";
-  } else if (score <= -8) {
-    label = "Sell";
-  }
-
-  if (alignmentRange >= 28 && Math.abs(score) < 10) {
-    label = "Hold";
-  }
-
-  const conviction = Math.round(
-    clamp(
-      42 +
-        Math.abs(score) * 3 +
-        sourceCount * 6 +
-        (bullishSourceCount === 0 || bearishSourceCount === 0 ? 4 : 0) -
-        (alignmentRange >= 26 ? 8 : 0),
-      36,
-      93,
-    ),
-  );
-
-  return {
-    label,
-    className: label === "Buy" ? "buy" : label === "Sell" ? "sell" : "hold",
-    score: roundTo(score, 1),
-    conviction,
-  };
-}
-
-function getSourceAlignment(range: number): CompositeAlignment {
-  if (range <= 12) {
-    return { label: "High agreement", className: "aligned" };
-  }
-
-  if (range <= 24) {
-    return { label: "Mixed", className: "mixed" };
-  }
-
-  return { label: "Wide divergence", className: "divergent" };
+  return new Set(sides).size === 1
+    ? { label: "High agreement", className: "aligned" }
+    : { label: "Mixed", className: "mixed" };
 }
 
 export function formatLookbackLabel(lookbackDays: 1 | 7 | 14 | 30): string {
@@ -477,31 +327,17 @@ export function formatFetchedAtLabel(value: string | null | undefined): string {
   }).format(new Date(value))}`;
 }
 
-export function getEstimatedDashboardRequestCount(
-  enabledPlatformCount: number,
-  trackedHoldings = 10,
-): number {
-  return Math.max(0, enabledPlatformCount) * Math.max(0, trackedHoldings);
-}
-
-export function formatDashboardRequestEstimate(
-  enabledPlatformCount: number,
-  trackedHoldings = 10,
-): string {
-  const platformCount = Math.max(0, enabledPlatformCount);
-  const holdingCount = Math.max(0, trackedHoldings);
-  const requestCount = getEstimatedDashboardRequestCount(platformCount, holdingCount);
-  const requestLabel = requestCount === 1 ? "request" : "requests";
-  const platformLabel = platformCount === 1 ? "platform" : "platforms";
-  const holdingLabel = holdingCount === 1 ? "holding" : "holdings";
-
-  return `Up to ${requestCount} API ${requestLabel} per full dashboard refresh (${holdingCount} ${holdingLabel} x ${platformCount} ${platformLabel}).`;
+export function formatDashboardRequestEstimate(enabledPlatformCount: number): string {
+  const requests = Math.max(0, enabledPlatformCount);
+  return `A dashboard refresh uses ${requests} API ${requests === 1 ? "request" : "requests"}, one per enabled source. A holding that Adanos lists under another symbol, such as GOOG, adds one per source.`;
 }
 
 export function formatAccountTypeLabel(value: string): string {
   switch (value) {
     case "free":
       return "Free";
+    case "plus":
+      return "Plus";
     case "hobby":
       return "Hobby";
     case "professional":
@@ -517,7 +353,7 @@ export function isMonthlyLimitExceededMessage(message: string): boolean {
   const normalized = message.toLowerCase();
   return (
     normalized.includes("monthly api limit exceeded")
-    || normalized.includes("free tier limit of 250 requests per month")
+    || normalized.includes("requests per month")
   );
 }
 

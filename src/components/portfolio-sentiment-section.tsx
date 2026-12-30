@@ -10,7 +10,6 @@ import {
 import type { ComponentType } from "react";
 import {
   ADANOS_PRICING_URL,
-  buildCompositeSignal,
   formatBullishPercent,
   formatDetailedBuzzScore,
   formatBuzzScore,
@@ -19,13 +18,15 @@ import {
   formatPercent,
   getCoverageLabel,
   getAlignmentValueClass,
-  getBullishValueClass,
-  getRecommendationBadgeClasses,
+  formatSentimentSide,
+  getSentimentSide,
+  getSideBadgeClasses,
+  getSideValueClass,
   getTrendValueClass,
   formatTrendLabel,
   isMonthlyLimitExceededMessage,
 } from "../lib/utils";
-import type { AdanosPreferences, PortfolioSentimentResult } from "../types";
+import type { AdanosPreferences, PortfolioSentimentResult, SentimentSide } from "../types";
 
 interface PortfolioSentimentSectionProps {
   apiKey: string | null;
@@ -91,7 +92,7 @@ export default function PortfolioSentimentSection({
             <SummaryCard
               label="Bullish positions"
               value={String(summary.bullishPositions)}
-              description="Sentiment > 0.15 across available platforms"
+              description="More bullish than bearish across available sources"
               icon={Icons.CheckCircle}
               valueClassName={
                 summary.bullishPositions > 0 ? "text-success" : "text-muted-foreground"
@@ -104,12 +105,12 @@ export default function PortfolioSentimentSection({
           {monthlyLimitErrors.length > 0 && (
             <Card className="border-destructive/10 bg-destructive/10">
               <CardHeader>
-                <CardTitle>Free monthly limit reached</CardTitle>
+                <CardTitle>Monthly limit reached</CardTitle>
               </CardHeader>
               <CardContent className="space-y-3">
                 <p className="text-sm">
-                  Your Adanos free account has used all 250 monthly requests. Upgrade for unlimited
-                  requests. Your current API key stays the same after upgrading.
+                  Your Adanos account has used all its requests of this month. A larger plan has
+                  more. Your current API key stays the same after upgrading.
                 </p>
                 <div className="flex flex-wrap gap-2">
                   <Button asChild>
@@ -165,7 +166,7 @@ export default function PortfolioSentimentSection({
               </CardHeader>
               <CardContent className="space-y-2 text-sm">
                 <p className="text-muted-foreground">
-                  Adanos Sentiment looks at the largest stock-like tickers in the TOTAL holdings view.
+                  Adanos Sentiment looks at the largest stock-like tickers across all your accounts.
                 </p>
                 <p className="text-muted-foreground">
                   If your portfolio is mostly cash, private assets, or unsupported symbols, this
@@ -238,7 +239,7 @@ function HoldingCard({
   holding: NonNullable<PortfolioSentimentResult["holdings"]>[number];
   platformCount: number;
 }) {
-  const compositeSignal = holding.compositeSignal ?? buildCompositeSignal(holding.platforms);
+  const compositeSignal = holding.compositeSignal;
 
   return (
     <Card className="overflow-hidden border-border/70">
@@ -265,36 +266,33 @@ function HoldingCard({
             </div>
           </div>
 
-          <div className={`rounded-xl border px-3 py-3 ${getCompositeSurfaceClasses(compositeSignal?.recommendation.className)}`}>
+          <div className={`rounded-xl border px-3 py-3 ${getSideSurfaceClasses(compositeSignal?.side)}`}>
             <div className="flex items-center justify-between gap-3">
               <span className="text-sm font-medium">Adanos signal</span>
               <span
-                className={`inline-flex items-center rounded-full px-2.5 py-1 text-[11px] font-semibold shadow-sm ${getRecommendationBadgeClasses(compositeSignal?.recommendation)}`}
+                className={`inline-flex items-center rounded-full px-2.5 py-1 text-[11px] font-semibold shadow-sm ${getSideBadgeClasses(compositeSignal?.side)}`}
               >
-                {compositeSignal?.recommendation.label ?? "No signal"}
+                {formatSentimentSide(compositeSignal?.side)}
               </span>
             </div>
 
-            <div className={`mt-3 grid grid-cols-2 gap-x-4 gap-y-3 border-t pt-2 ${getCompositeDividerClasses(compositeSignal?.recommendation.className)}`}>
+            <div className={`mt-3 grid grid-cols-2 gap-x-4 gap-y-3 border-t pt-2 ${getSideDividerClasses(compositeSignal?.side)}`}>
               <MetricBlock
                 label="Average buzz"
                 value={formatDetailedBuzzScore(holding.compositeBuzz)}
               />
               <MetricBlock
-                label="Conviction"
-                value={
-                  compositeSignal ? `${compositeSignal.conviction}/100` : "No data"
-                }
+                label="Source alignment"
+                value={compositeSignal?.sourceAlignment.label ?? "No data"}
+                valueClassName={getAlignmentValueClass(compositeSignal?.sourceAlignment)}
               />
               <MetricBlock
                 label="Bullish avg"
                 value={formatBullishPercent(compositeSignal?.bullishAverage)}
-                valueClassName={getBullishValueClass(compositeSignal?.bullishAverage)}
               />
               <MetricBlock
-                label="Source alignment"
-                value={compositeSignal?.sourceAlignment.label ?? "No data"}
-                valueClassName={getAlignmentValueClass(compositeSignal?.sourceAlignment)}
+                label="Bearish avg"
+                value={formatBullishPercent(compositeSignal?.bearishAverage)}
               />
             </div>
           </div>
@@ -328,6 +326,7 @@ function SourceCard({
 }: {
   platform: NonNullable<PortfolioSentimentResult["holdings"]>[number]["platforms"][number];
 }) {
+  const side = getSentimentSide(platform.bullishPct, platform.bearishPct);
   const metrics = [
     {
       label: "Buzz",
@@ -335,9 +334,12 @@ function SourceCard({
       valueClassName: "",
     },
     {
-      label: "Bullish",
-      value: formatBullishPercent(platform.bullishPct),
-      valueClassName: getBullishValueClass(platform.bullishPct),
+      label: "Bullish / bearish",
+      value:
+        side === null
+          ? "No data"
+          : `${formatBullishPercent(platform.bullishPct)} / ${formatBullishPercent(platform.bearishPct)}`,
+      valueClassName: getSideValueClass(side),
     },
     {
       label: platform.activityMetricLabel,
@@ -353,14 +355,14 @@ function SourceCard({
 
   return (
     <div
-      className={`rounded-xl border p-3 ${getSentimentSurfaceClasses(platform.sentiment)}`}
+      className={`rounded-xl border p-3 ${getSideSurfaceClasses(side)}`}
     >
       <div className="pb-2">
         <h3 className="text-base font-semibold tracking-tight">{platform.label}</h3>
       </div>
 
       <div
-        className={`grid grid-cols-2 gap-3 border-t pt-2 ${getSentimentDividerClasses(platform.sentiment)}`}
+        className={`grid grid-cols-2 gap-3 border-t pt-2 ${getSideDividerClasses(side)}`}
       >
         {metrics.map((metric) => (
           <MetricBlock
@@ -404,65 +406,35 @@ function buildSummary(data: PortfolioSentimentResult | undefined, totalPlatforms
 
   return {
     trackedHoldings: holdings.length,
-    bullishPositions: holdings.filter((holding) => (holding.compositeSentiment ?? 0) > 0.15).length,
+    bullishPositions: holdings.filter((holding) => holding.compositeSignal?.side === "bullish").length,
     strongestHolding: strongestHolding
       ? `${strongestHolding.symbol} · Avg. Buzz ${formatDetailedBuzzScore(strongestHolding.compositeBuzz)}`
       : `No data across ${totalPlatforms} platforms`,
   };
 }
 
-function getSentimentSurfaceClasses(value: number | null | undefined) {
-  if (value === null || value === undefined || Number.isNaN(value)) {
-    return "border-border/70 bg-card";
+function getSideSurfaceClasses(side: SentimentSide | null | undefined) {
+  switch (side) {
+    case "bullish":
+      return "border-success/10 bg-success/10";
+    case "bearish":
+      return "border-destructive/10 bg-destructive/10";
+    case "mixed":
+      return "border-warning/10 bg-warning/10";
+    default:
+      return "border-border/70 bg-card";
   }
-
-  if (value >= 0.15) {
-    return "border-success/10 bg-success/10";
-  }
-
-  if (value <= -0.15) {
-    return "border-destructive/10 bg-destructive/10";
-  }
-
-  return "border-warning/10 bg-warning/10";
 }
 
-function getSentimentDividerClasses(value: number | null | undefined) {
-  if (value === null || value === undefined || Number.isNaN(value)) {
-    return "border-border/60";
+function getSideDividerClasses(side: SentimentSide | null | undefined) {
+  switch (side) {
+    case "bullish":
+      return "border-success/10";
+    case "bearish":
+      return "border-destructive/10";
+    case "mixed":
+      return "border-warning/10";
+    default:
+      return "border-border/60";
   }
-
-  if (value >= 0.15) {
-    return "border-success/10";
-  }
-
-  if (value <= -0.15) {
-    return "border-destructive/10";
-  }
-
-  return "border-warning/10";
-}
-
-function getCompositeSurfaceClasses(recommendationClassName: "buy" | "hold" | "sell" | undefined) {
-  if (recommendationClassName === "buy") {
-    return "border-success/10 bg-success/10";
-  }
-
-  if (recommendationClassName === "sell") {
-    return "border-destructive/10 bg-destructive/10";
-  }
-
-  return "border-warning/10 bg-warning/10";
-}
-
-function getCompositeDividerClasses(recommendationClassName: "buy" | "hold" | "sell" | undefined) {
-  if (recommendationClassName === "buy") {
-    return "border-success/10";
-  }
-
-  if (recommendationClassName === "sell") {
-    return "border-destructive/10";
-  }
-
-  return "border-warning/10";
 }

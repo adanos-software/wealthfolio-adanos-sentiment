@@ -15,24 +15,27 @@ It combines finance sentiment from:
 The add-on is built for traders and active investors who want faster context on:
 
 - where attention is building
-- whether bullish conviction is broad or isolated
+- whether the sources agree on a stock
 - whether momentum is rising, stable, or fading across sources
-- which portfolio names are attracting the strongest composite signal
+- which portfolio names are attracting the most attention
 
 ## What it shows
 
 For each tracked holding, the add-on shows:
 
-- composite Adanos signal
+- Adanos signal: `Bullish`, `Mixed` or `Bearish`
 - average buzz
-- conviction
-- bullish average
+- average share of bullish and of bearish mentions
 - source alignment
+
+The signal compares the bullish with the bearish share, because most mentions
+are neutral. Up to 2 points apart counts as `Mixed`. It describes sentiment. It
+is not investment advice.
 
 For each enabled source, it shows:
 
 - buzz
-- bullish %
+- bullish % and bearish %
 - mentions or trades
 - trend
 
@@ -47,15 +50,16 @@ The settings screen also shows:
 
 ## API
 
-- Docs: <https://api.adanos.org/docs>
-- Pricing: <https://adanos.org/pricing>
-- Get API key: <https://adanos.org/reddit-stock-sentiment#api>
+- Docs: <https://adanos.com/docs>
+- Pricing: <https://adanos.com/pricing>
+- Get API key: <https://adanos.com/register>
 
 ## Install in Wealthfolio
 
-The add-on requires Wealthfolio 3.7.0 or newer.
+The add-on requires Wealthfolio 3.14.0 or newer. Older versions
+cannot give an add-on the holdings of all accounts.
 
-1. Download `adanos-sentiment-1.1.0.zip` from the latest GitHub release.
+1. Download `adanos-sentiment-1.2.0.zip` from the latest GitHub release.
 2. Open Wealthfolio's add-on settings.
 3. Install the downloaded add-on file.
 
@@ -78,20 +82,21 @@ The generated ZIP in `dist/` contains the manifest and production bundle.
 ## Data and permissions
 
 - The API key is encrypted in Wealthfolio's add-on-scoped secrets storage.
-- Preferences and cached quota metadata use Wealthfolio's durable add-on storage.
+- Preferences, the sentiment data of the day and quota metadata use Wealthfolio's durable add-on storage.
 - Portfolio ticker symbols are sent only to `https://api.adanos.org`, through
   Wealthfolio's network broker. The allowed host is declared in `manifest.json`.
 - The add-on reads holdings but does not place trades or modify portfolio data.
 
 ## Request usage
 
+- A dashboard refresh uses one `/compare` request per enabled source for up to
+  10 holdings, so 4 requests with all sources.
+- A holding that Adanos lists under another symbol, such as `GOOG` under
+  `GOOGL`, adds one request per source.
+- The data stays in Wealthfolio until the UTC day ends. Opening the dashboard
+  again uses no requests. **Refresh**, another period or a new holding does.
 - Account status checks use 1 API request.
-- The dashboard currently uses the existing Adanos stock detail endpoints to
-  surface source-level `bullish_pct` and `trend`.
-- Requests use explicit inclusive UTC `from` and `to` dates.
-- A full dashboard refresh can therefore use multiple requests on free plans, up
-  to `10 holdings x 4 platforms` in the current UI.
-- If a free account reaches the monthly cap, the add-on links to the pricing
+- If an account reaches its monthly limit, the add-on links to the pricing
   page. The API key remains valid after upgrading.
 
 ## License

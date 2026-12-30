@@ -120,8 +120,7 @@ export default function SettingsPage({ ctx }: SettingsPageProps) {
                 Stored with Wealthfolio's encrypted addon secrets storage, not in local storage.
               </p>
               <p className="text-muted-foreground text-xs">
-                This version uses the existing Adanos stock detail endpoints for source cards, so a
-                dashboard refresh can consume multiple monthly requests on free plans.
+                The dashboard keeps today's data in Wealthfolio. Opening it again uses no requests.
               </p>
             </div>
 
@@ -138,13 +137,13 @@ export default function SettingsPage({ ctx }: SettingsPageProps) {
                 Clear
               </Button>
               <Button asChild variant="outline">
-                <a href="https://api.adanos.org/docs" target="_blank" rel="noreferrer">
+                <a href="https://adanos.com/docs" target="_blank" rel="noreferrer">
                   API docs
                 </a>
               </Button>
               <Button asChild variant="outline">
                 <a
-                  href="https://adanos.org/reddit-stock-sentiment#api"
+                  href="https://adanos.com/register"
                   target="_blank"
                   rel="noreferrer"
                 >
@@ -189,8 +188,8 @@ export default function SettingsPage({ ctx }: SettingsPageProps) {
                   </div>
                   <div className="text-muted-foreground text-xs">
                     {accountStatus.hasUnlimitedRequests
-                      ? "Paid plans remove the monthly cap while keeping your current API key."
-                      : "Free requests remaining this calendar month."}
+                      ? "This account has no monthly limit."
+                      : "Requests left in the current month of your plan."}
                   </div>
                 </div>
 
@@ -245,10 +244,10 @@ export default function SettingsPage({ ctx }: SettingsPageProps) {
                 {accountStatus.status === "monthly_limit_exceeded" && (
                   <div className="border-destructive/20 bg-destructive/10 space-y-3 rounded-xl border p-3">
                     <div>
-                      <p className="text-sm font-medium">Your free monthly requests are used up.</p>
+                      <p className="text-sm font-medium">Your monthly requests are used up.</p>
                       <p className="text-muted-foreground mt-1 text-xs">
-                        Upgrade to a paid plan for unlimited requests. Your current API key stays
-                        valid after the upgrade.
+                        A larger plan has more requests. Your current API key stays valid after the
+                        upgrade.
                       </p>
                     </div>
                     <Button asChild>
@@ -282,7 +281,7 @@ export default function SettingsPage({ ctx }: SettingsPageProps) {
                     Retry status check
                   </Button>
                   <Button asChild variant="outline">
-                    <a href="https://api.adanos.org/docs" target="_blank" rel="noreferrer">
+                    <a href="https://adanos.com/docs" target="_blank" rel="noreferrer">
                       API docs
                     </a>
                   </Button>
