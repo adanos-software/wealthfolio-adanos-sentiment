@@ -1,8 +1,8 @@
 export type AdanosPlatformId = "reddit" | "x" | "news" | "polymarket";
-export type AdanosAccountType = "free" | "hobby" | "professional" | "premium";
+export type AdanosAccountType = "free" | "plus" | "hobby" | "professional" | "premium";
 export type AdanosTrend = "rising" | "falling" | "stable";
 export type CompositeAlignmentClass = "aligned" | "mixed" | "divergent";
-export type CompositeRecommendationClass = "buy" | "hold" | "sell";
+export type SentimentSide = "bullish" | "mixed" | "bearish";
 
 export interface AdanosPreferences {
   lookbackDays: 1 | 7 | 14 | 30;
@@ -22,8 +22,8 @@ export interface StockDetailRow {
   company_name: string | null;
   found?: boolean;
   buzz_score?: number | null;
-  sentiment_score?: number | null;
   bullish_pct?: number | null;
+  bearish_pct?: number | null;
   mentions?: number | null;
   total_mentions?: number | null;
   trade_count?: number | null;
@@ -47,8 +47,8 @@ export interface PlatformSnapshot {
   label: string;
   buzzScore: number | null;
   bullishPct: number | null;
+  bearishPct: number | null;
   trend: AdanosTrend | null;
-  sentiment: number | null;
   activityMetricLabel: string;
   activityMetricValue: number | null;
 }
@@ -58,25 +58,15 @@ export interface CompositeAlignment {
   className: CompositeAlignmentClass;
 }
 
-export interface CompositeRecommendation {
-  label: "Buy" | "Hold" | "Sell";
-  className: CompositeRecommendationClass;
-  score: number;
-  conviction: number;
-}
-
 export interface CompositeSignal {
-  score: number;
-  conviction: number;
+  side: SentimentSide;
   bullishAverage: number;
+  bearishAverage: number;
   sourceAlignment: CompositeAlignment;
-  recommendation: CompositeRecommendation;
-  sourceCount: number;
 }
 
 export interface PortfolioSentimentRow extends TrackedHolding {
   compositeBuzz: number | null;
-  compositeSentiment: number | null;
   coverage: number;
   compositeSignal: CompositeSignal | null;
   platforms: PlatformSnapshot[];

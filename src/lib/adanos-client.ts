@@ -1,4 +1,4 @@
-import type { NetworkAPI, NetworkResponse } from "@wealthfolio/addon-sdk";
+import type { NetworkAPI, NetworkResponse, StorageAPI } from "@wealthfolio/addon-sdk";
 import type {
   AdanosAccountStatus,
   AdanosAccountType,
@@ -22,32 +22,27 @@ const PLATFORM_CONFIG: Record<
   AdanosPlatformId,
   {
     label: string;
-    stockPath: string;
     activityMetricLabel: string;
     activityMetricKey: keyof StockDetailRow;
   }
 > = {
   reddit: {
     label: "Reddit",
-    stockPath: "/reddit/stocks/v1/stock",
     activityMetricLabel: "Mentions",
     activityMetricKey: "mentions",
   },
   x: {
     label: "X.com",
-    stockPath: "/x/stocks/v1/stock",
     activityMetricLabel: "Mentions",
     activityMetricKey: "mentions",
   },
   news: {
     label: "News",
-    stockPath: "/news/stocks/v1/stock",
     activityMetricLabel: "Mentions",
     activityMetricKey: "mentions",
   },
   polymarket: {
     label: "Polymarket",
-    stockPath: "/polymarket/stocks/v1/stock",
     activityMetricLabel: "Trades",
     activityMetricKey: "trade_count",
   },
@@ -55,17 +50,24 @@ const PLATFORM_CONFIG: Record<
 
 interface FetchPortfolioSentimentArgs {
   network: NetworkAPI;
+  storage: Pick<StorageAPI, "get" | "set">;
   apiKey: string;
   holdings: TrackedHolding[];
   lookbackDays: number;
   enabledPlatforms: AdanosPlatformId[];
+  /** Ask the API again instead of reusing what this UTC day already loaded. */
+  force?: boolean;
   now?: Date;
 }
 
-interface CompareResult {
-  response: StockDetailRow;
-  accountStatus: AdanosAccountStatus | null;
+interface SourceRows {
+  fetchedAt: string;
+  stocks: Record<string, StockDetailRow>;
 }
+
+type SourceCache = Partial<Record<AdanosPlatformId, SourceRows>>;
+
+const CACHE_KEY = "adanos_sentiment_cache";
 
 class AdanosRequestError extends Error {
   accountStatus: AdanosAccountStatus | null;
@@ -137,63 +139,58 @@ function resolveActivityMetricValue(
 
 export async function fetchPortfolioSentiment({
   network,
+  storage,
   apiKey,
   holdings,
   lookbackDays,
   enabledPlatforms,
+  force = false,
   now = new Date(),
 }: FetchPortfolioSentimentArgs): Promise<PortfolioSentimentResult> {
-  const tickers = holdings.map((holding) => holding.symbol);
+  const tickers = holdings.map((holding) => holding.symbol).sort();
   const platforms = PLATFORM_ORDER.filter((platformId) => enabledPlatforms.includes(platformId));
-
-  const settledResponses = await Promise.allSettled(
-    platforms.flatMap((platformId) =>
-      tickers.map(async (ticker) => ({
-        platformId,
-        ticker,
-        response: await fetchStock(network, apiKey, platformId, ticker, lookbackDays, now),
-      })),
-    ),
-  );
-
-  const platformRows = new Map<AdanosPlatformId, Map<string, StockDetailRow>>();
+  const range = buildUtcDateRange(lookbackDays, now);
+  const cacheId = [apiKey.slice(-6), range.from, range.to, ...tickers].join("|");
+  const sources = await loadSourceCache(storage, cacheId);
+  const missing = platforms.filter((platformId) => force || !sources[platformId]);
   const accountStatuses: AdanosAccountStatus[] = [];
   const errors: string[] = [];
 
-  for (const settledResponse of settledResponses) {
-    if (settledResponse.status === "fulfilled") {
-      const rows = platformRows.get(settledResponse.value.platformId) ?? new Map<string, StockDetailRow>();
-      rows.set(settledResponse.value.ticker.toUpperCase(), settledResponse.value.response.response);
-
-      if (settledResponse.value.response.accountStatus) {
-        accountStatuses.push(settledResponse.value.response.accountStatus);
+  await Promise.all(
+    missing.map(async (platformId) => {
+      try {
+        sources[platformId] = {
+          fetchedAt: now.toISOString(),
+          stocks: await fetchSource(network, apiKey, platformId, tickers, range, accountStatuses),
+        };
+      } catch (error) {
+        if (error instanceof AdanosRequestError && error.accountStatus) {
+          accountStatuses.push(error.accountStatus);
+        }
+        errors.push(error instanceof Error ? error.message : "Request failed");
       }
+    }),
+  );
 
-      platformRows.set(settledResponse.value.platformId, rows);
-      continue;
-    }
-
-    if (settledResponse.reason instanceof AdanosRequestError && settledResponse.reason.accountStatus) {
-      accountStatuses.push(settledResponse.reason.accountStatus);
-    }
-
-    errors.push(
-      settledResponse.reason instanceof Error ? settledResponse.reason.message : "Request failed",
-    );
+  if (errors.length < missing.length) {
+    // Without storage the dashboard still works, it only asks the API again next time.
+    await storage.set(CACHE_KEY, JSON.stringify({ id: cacheId, sources })).catch(() => undefined);
   }
 
   const rows: PortfolioSentimentRow[] = holdings.map((holding) => {
     const snapshots: PlatformSnapshot[] = platforms.map((platformId) => {
       const config = PLATFORM_CONFIG[platformId];
-      const stock = platformRows.get(platformId)?.get(holding.symbol);
+      const row = sources[platformId]?.stocks[holding.symbol];
+      // Compare answers an unknown or unmentioned ticker with a zero row.
+      const stock = row?.buzz_score ? row : undefined;
 
       return {
         platformId,
         label: config.label,
         buzzScore: stock?.buzz_score ?? null,
         bullishPct: asNumber(stock?.bullish_pct),
+        bearishPct: asNumber(stock?.bearish_pct),
         trend: normalizeTrend(stock?.trend),
-        sentiment: stock?.sentiment_score ?? null,
         activityMetricLabel: config.activityMetricLabel,
         activityMetricValue: resolveActivityMetricValue(stock, config.activityMetricKey),
       };
@@ -202,14 +199,10 @@ export async function fetchPortfolioSentiment({
     const buzzValues = snapshots
       .map((snapshot) => snapshot.buzzScore)
       .filter((value): value is number => value !== null);
-    const sentimentValues = snapshots
-      .map((snapshot) => snapshot.sentiment)
-      .filter((value): value is number => value !== null);
 
     return {
       ...holding,
       compositeBuzz: buzzValues.length ? average(buzzValues) : null,
-      compositeSentiment: sentimentValues.length ? average(sentimentValues) : null,
       coverage: buzzValues.length,
       compositeSignal: buildCompositeSignal(snapshots),
       platforms: snapshots,
@@ -219,24 +212,70 @@ export async function fetchPortfolioSentiment({
   return {
     holdings: rows,
     errors,
-    fetchedAt: new Date().toISOString(),
+    fetchedAt:
+      platforms.flatMap((platformId) => sources[platformId]?.fetchedAt ?? []).sort()[0] ??
+      now.toISOString(),
     quota: mergeAccountStatuses(accountStatuses),
   };
 }
 
-async function fetchStock(
+async function loadSourceCache(
+  storage: Pick<StorageAPI, "get">,
+  cacheId: string,
+): Promise<SourceCache> {
+  try {
+    const cache = JSON.parse((await storage.get(CACHE_KEY)) ?? "null");
+    return cache?.id === cacheId ? cache.sources : {};
+  } catch {
+    return {};
+  }
+}
+
+/** One compare request for all tickers. Its rows arrive in any order. */
+async function fetchSource(
   network: NetworkAPI,
   apiKey: string,
   platformId: AdanosPlatformId,
-  ticker: string,
-  lookbackDays: number,
-  now: Date,
-): Promise<CompareResult> {
-  const config = PLATFORM_CONFIG[platformId];
-  const url = new URL(`${ADANOS_BASE_URL}${config.stockPath}/${encodeURIComponent(ticker)}`);
-  const dateRange = buildUtcDateRange(lookbackDays, now);
-  url.searchParams.set("from", dateRange.from);
-  url.searchParams.set("to", dateRange.to);
+  tickers: string[],
+  range: UtcDateRange,
+  accountStatuses: AdanosAccountStatus[],
+): Promise<Record<string, StockDetailRow>> {
+  const compare = async (symbols: string[]) => {
+    const result = await fetchCompare(network, apiKey, platformId, symbols, range);
+    if (result.accountStatus) {
+      accountStatuses.push(result.accountStatus);
+    }
+    return result.stocks;
+  };
+  const rows = await compare(tickers);
+  const stocks = Object.fromEntries(rows.map((row) => [row.ticker, row]));
+
+  // Compare names an alias by its main symbol (GOOG arrives as GOOGL) without saying which
+  // ticker it answers. Asked alone, the only row is the answer.
+  await Promise.all(
+    tickers
+      .filter((ticker) => !stocks[ticker])
+      .map(async (ticker) => {
+        const [row] = await compare([ticker]);
+        stocks[ticker] = row ?? { ticker, company_name: null };
+      }),
+  );
+
+  return stocks;
+}
+
+async function fetchCompare(
+  network: NetworkAPI,
+  apiKey: string,
+  platformId: AdanosPlatformId,
+  tickers: string[],
+  range: UtcDateRange,
+): Promise<{ stocks: StockDetailRow[]; accountStatus: AdanosAccountStatus | null }> {
+  const { label } = PLATFORM_CONFIG[platformId];
+  const url = new URL(`${ADANOS_BASE_URL}/${platformId}/stocks/v1/compare`);
+  url.searchParams.set("tickers", tickers.join(","));
+  url.searchParams.set("from", range.from);
+  url.searchParams.set("to", range.to);
 
   const response = await network.request({
     url: url.toString(),
@@ -248,23 +287,12 @@ async function fetchStock(
   });
 
   const accountStatusFromHeaders = parseAccountStatusFromHeaders(response);
-
-  if (response.status === 404) {
-    return {
-      response: {
-        ticker,
-        company_name: null,
-        found: false,
-      },
-      accountStatus: accountStatusFromHeaders,
-    };
-  }
+  const payload = readJsonSafely(response);
 
   if (!isSuccessful(response.status)) {
-    const errorPayload = readJsonSafely(response);
-    const accountStatusFromError = parseAccountStatusFromError(errorPayload);
+    const accountStatusFromError = parseAccountStatusFromError(payload);
     throw new AdanosRequestError(
-      `${config.label}: ${extractErrorMessage(errorPayload, response.status)}`,
+      `${label}: ${extractErrorMessage(payload, response.status)}`,
       mergeAccountStatuses(
         [accountStatusFromHeaders, accountStatusFromError].filter(
           (status): status is AdanosAccountStatus => status !== null,
@@ -273,10 +301,12 @@ async function fetchStock(
     );
   }
 
-  return {
-    response: readJsonSafely(response) as StockDetailRow,
-    accountStatus: accountStatusFromHeaders,
-  };
+  const stocks = (payload as { stocks?: StockDetailRow[] } | null)?.stocks;
+  if (!Array.isArray(stocks)) {
+    throw new Error(`${label}: Unexpected response`);
+  }
+
+  return { stocks, accountStatus: accountStatusFromHeaders };
 }
 
 function readJsonSafely(response: NetworkResponse): unknown {
@@ -325,10 +355,7 @@ export function parseAccountStatusFromHeaders(response: NetworkResponse): Adanos
   }
 
   return {
-    status:
-      accountType === "free" && monthlyLimit !== null && (monthlyRemaining ?? 0) <= 0
-        ? "monthly_limit_exceeded"
-        : "active",
+    status: monthlyRemaining === 0 ? "monthly_limit_exceeded" : "active",
     accountType: accountType ?? "free",
     monthlyLimit: monthlyLimit ?? null,
     monthlyUsed,
@@ -346,7 +373,9 @@ function getHeader(headers: Record<string, string>, name: string): string | null
   return entry?.[1] ?? null;
 }
 
-export function buildUtcDateRange(lookbackDays: number, now = new Date()) {
+type UtcDateRange = { from: string; to: string };
+
+export function buildUtcDateRange(lookbackDays: number, now = new Date()): UtcDateRange {
   if (!Number.isInteger(lookbackDays) || lookbackDays < 1) {
     throw new Error("Lookback must be a positive whole number of UTC days.");
   }
@@ -383,10 +412,10 @@ export function parseAccountStatusFromError(payload: unknown): AdanosAccountStat
   return {
     status: "monthly_limit_exceeded",
     accountType,
-    monthlyLimit: accountType === "free" ? limit : null,
+    monthlyLimit: limit,
     monthlyUsed: used,
-    monthlyRemaining: accountType === "free" ? Math.max(0, limit - used) : null,
-    hasUnlimitedRequests: accountType !== "free",
+    monthlyRemaining: Math.max(0, limit - used),
+    hasUnlimitedRequests: false,
     pricingUrl: ADANOS_PRICING_URL,
     apiKeyPersistsAfterUpgrade: true,
     checkedAt: new Date().toISOString(),
@@ -400,6 +429,7 @@ function normalizeAccountType(value: unknown): AdanosAccountType | null {
 
   switch (value.toLowerCase()) {
     case "free":
+    case "plus":
     case "hobby":
     case "professional":
     case "premium":

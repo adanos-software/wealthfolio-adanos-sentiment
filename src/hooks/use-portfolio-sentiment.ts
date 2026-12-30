@@ -13,6 +13,7 @@ interface UsePortfolioSentimentArgs {
 }
 
 export function usePortfolioSentiment({ ctx, apiKey, preferences }: UsePortfolioSentimentArgs) {
+  const forceRef = React.useRef(false);
   const query = useQuery<PortfolioSentimentResult>({
     queryKey: [
       "adanos-portfolio-sentiment",
@@ -21,6 +22,8 @@ export function usePortfolioSentiment({ ctx, apiKey, preferences }: UsePortfolio
       preferences.enabledPlatforms.join(","),
     ],
     queryFn: async () => {
+      const force = forceRef.current;
+      forceRef.current = false;
       const holdings = await ctx.api.portfolio.getHoldings("TOTAL");
       const trackedHoldings = buildTrackedHoldings(holdings);
 
@@ -39,6 +42,8 @@ export function usePortfolioSentiment({ ctx, apiKey, preferences }: UsePortfolio
 
       return fetchPortfolioSentiment({
         network: ctx.api.network,
+        storage: ctx.api.storage,
+        force,
         apiKey,
         holdings: trackedHoldings,
         lookbackDays: preferences.lookbackDays,
@@ -60,5 +65,11 @@ export function usePortfolioSentiment({ ctx, apiKey, preferences }: UsePortfolio
     }
   }, [apiKey, ctx.api.logger, ctx.api.storage, query.data?.quota]);
 
-  return query;
+  // Opening the page or changing the period reuses today's data. Only Refresh asks the API again.
+  const refetch = () => {
+    forceRef.current = true;
+    return query.refetch();
+  };
+
+  return { ...query, refetch };
 }

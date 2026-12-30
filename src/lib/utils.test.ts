@@ -7,10 +7,10 @@ import {
   formatDetailedBuzzScore,
   formatBuzzScore,
   formatTrendLabel,
-  getEstimatedDashboardRequestCount,
-  getBullishValueClass,
+  getSentimentSide,
   getTrendValueClass,
 } from "./utils";
+import type { PlatformSnapshot } from "../types";
 
 describe("formatBuzzScore", () => {
   it("formats buzz as a score out of 100", () => {
@@ -59,93 +59,62 @@ describe("trend helpers", () => {
     expect(formatTrendLabel(null)).toBe("No data");
   });
 
-  it("maps bullish and trend values to semantic classes", () => {
-    expect(getBullishValueClass(60)).toContain("text-success");
-    expect(getBullishValueClass(30)).toContain("text-destructive");
-    expect(getBullishValueClass(48)).toContain("text-warning");
+  it("maps trend values to semantic classes", () => {
     expect(getTrendValueClass("rising")).toContain("text-success");
     expect(getTrendValueClass("falling")).toContain("text-destructive");
     expect(getTrendValueClass("stable")).toContain("text-warning");
   });
 });
 
-describe("request estimate helpers", () => {
-  it("calculates the upper-bound dashboard request count", () => {
-    expect(getEstimatedDashboardRequestCount(4)).toBe(40);
-    expect(getEstimatedDashboardRequestCount(2, 5)).toBe(10);
-    expect(getEstimatedDashboardRequestCount(0, 10)).toBe(0);
+describe("request estimate", () => {
+  it("counts one request per enabled source", () => {
+    expect(formatDashboardRequestEstimate(4)).toContain("uses 4 API requests, one per enabled source.");
+    expect(formatDashboardRequestEstimate(1)).toContain("uses 1 API request, one per enabled source.");
   });
+});
 
-  it("formats the request estimate copy for settings", () => {
-    expect(formatDashboardRequestEstimate(4)).toBe(
-      "Up to 40 API requests per full dashboard refresh (10 holdings x 4 platforms).",
-    );
-    expect(formatDashboardRequestEstimate(1, 1)).toBe(
-      "Up to 1 API request per full dashboard refresh (1 holding x 1 platform).",
-    );
+function snapshot(bullishPct: number | null, bearishPct: number | null): PlatformSnapshot {
+  return {
+    platformId: "reddit",
+    label: "Reddit",
+    buzzScore: 77,
+    bullishPct,
+    bearishPct,
+    trend: "rising",
+    activityMetricLabel: "Mentions",
+    activityMetricValue: 855,
+  };
+}
+
+describe("sentiment side", () => {
+  it.each([
+    [33, 16, "bullish"],
+    [16, 33, "bearish"],
+    [24, 22, "mixed"],
+    [25, 22, "bullish"],
+    [22, 25, "bearish"],
+    [null, null, null],
+  ])("weighs %s%% bullish against %s%% bearish as %s", (bullish, bearish, side) => {
+    expect(getSentimentSide(bullish, bearish)).toBe(side);
   });
 });
 
 describe("composite signal", () => {
-  it("matches the stock page composite logic for mixed multi-source setups", () => {
-    const composite = buildCompositeSignal([
-      {
-        platformId: "reddit",
-        label: "Reddit",
-        buzzScore: 74.1,
-        bullishPct: 31,
-        trend: "rising",
-        sentiment: -0.1,
-        activityMetricLabel: "Mentions",
-        activityMetricValue: 647,
-      },
-      {
-        platformId: "x",
-        label: "X.com",
-        buzzScore: 86.1,
-        bullishPct: 56,
-        trend: "falling",
-        sentiment: 0.2,
-        activityMetricLabel: "Mentions",
-        activityMetricValue: 2650,
-      },
-      {
-        platformId: "news",
-        label: "News",
-        buzzScore: 52,
-        bullishPct: 48,
-        trend: "stable",
-        sentiment: 0.1,
-        activityMetricLabel: "Mentions",
-        activityMetricValue: 332,
-      },
-      {
-        platformId: "polymarket",
-        label: "Polymarket",
-        buzzScore: 83.3,
-        bullishPct: 30,
-        trend: "falling",
-        sentiment: 0.3,
-        activityMetricLabel: "Trades",
-        activityMetricValue: 3731,
-      },
-    ]);
+  it("calls a stock bullish when most mentions are neutral and bullish ones lead", () => {
+    expect(buildCompositeSignal([snapshot(33, 16), snapshot(51, 12), snapshot(23, 5)])).toMatchObject({
+      side: "bullish",
+      bearishAverage: 11,
+      sourceAlignment: { label: "High agreement" },
+    });
+  });
 
-    expect(composite).toMatchObject({
-      score: -4,
-      conviction: 70,
-      bullishAverage: 41.3,
-      sourceAlignment: {
-        label: "Wide divergence",
-        className: "divergent",
-      },
-      recommendation: {
-        label: "Hold",
-        className: "hold",
-        score: -4,
-        conviction: 70,
-      },
-      sourceCount: 4,
+  it("names sources that disagree and ignores sources without a rated mention", () => {
+    expect(buildCompositeSignal([snapshot(35, 42), snapshot(43, 16), snapshot(null, null)])).toMatchObject({
+      side: "bullish",
+      sourceAlignment: { label: "Wide divergence" },
+    });
+    expect(buildCompositeSignal([snapshot(33, 16)])?.sourceAlignment.label).toBe("Single source");
+    expect(buildCompositeSignal([snapshot(null, null)])).toBeNull();
   });
 });
 
@@ -222,6 +191,4 @@ describe("buildTrackedHoldings", () => {
       weight: 0.31,
     });
   });
-});
-
 });

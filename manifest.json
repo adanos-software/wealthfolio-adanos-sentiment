@@ -1,12 +1,12 @@
 {
   "id": "adanos-sentiment",
   "name": "Adanos Sentiment",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Overlay Adanos stock sentiment from Reddit, X, news, and Polymarket on your largest portfolio holdings",
   "author": "Adanos",
   "main": "dist/addon.js",
   "sdkVersion": "3.7.0",
-  "minWealthfolioVersion": "3.7.0",
+  "minWealthfolioVersion": "3.14.0",
   "enabled": true,
   "contributes": {
     "routes": [
